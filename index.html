@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>贪吃蛇</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    background: #1a1a2e;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .container {
+    text-align: center;
+  }
+  h1 {
+    color: #e94560;
+    margin-bottom: 12px;
+    font-size: 2rem;
+    letter-spacing: 4px;
+  }
+  .info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    padding: 0 4px;
+  }
+  .score {
+    color: #f0f0f0;
+    font-size: 1.2rem;
+  }
+  .score span {
+    color: #e94560;
+    font-weight: bold;
+    font-size: 1.4rem;
+  }
+  canvas {
+    border: 2px solid #e94560;
+    border-radius: 4px;
+    background: #16213e;
+    display: block;
+  }
+  .controls {
+    margin-top: 16px;
+    color: #aaa;
+    font-size: 0.85rem;
+  }
+  .controls kbd {
+    background: #333;
+    color: #e94560;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 0.8rem;
+  }
+  button {
+    margin-top: 14px;
+    padding: 10px 32px;
+    font-size: 1rem;
+    border: none;
+    border-radius: 6px;
+    background: #e94560;
+    color: #fff;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: background 0.2s;
+  }
+  button:hover { background: #c73652; }
+  .game-over-text {
+    color: #e94560;
+    font-size: 1rem;
+    margin-top: 10px;
+    min-height: 24px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>贪吃蛇</h1>
+  <div class="info">
+    <div class="score">得分 <span id="score">0</span></div>
+    <div class="score">最高 <span id="high">0</span></div>
+  </div>
+  <canvas id="canvas" width="400" height="400"></canvas>
+  <div class="game-over-text" id="msg"></div>
+  <button id="restart">重新开始</button>
+  <div class="controls">
+    <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> 或 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 控制方向
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const highEl = document.getElementById('high');
+const msgEl = document.getElementById('msg');
+
+const SIZE = 20;
+const COLS = canvas.width / SIZE;
+const ROWS = canvas.height / SIZE;
+
+let snake, food, direction, nextDirection, score, highScore, gameOver, gameLoop;
+
+highScore = parseInt(localStorage.getItem('snakeHigh') || '0');
+highEl.textContent = highScore;
+
+function init() {
+  snake = [
+    { x: Math.floor(COLS / 2), y: Math.floor(ROWS / 2) },
+    { x: Math.floor(COLS / 2) - 1, y: Math.floor(ROWS / 2) },
+    { x: Math.floor(COLS / 2) - 2, y: Math.floor(ROWS / 2) }
+  ];
+  direction = 'right';
+  nextDirection = 'right';
+  score = 0;
+  gameOver = false;
+  scoreEl.textContent = '0';
+  msgEl.textContent = '';
+  spawnFood();
+}
+
+function spawnFood() {
+  const occupied = new Set(snake.map(s => `${s.x},${s.y}`));
+  const free = [];
+  for (let x = 0; x < COLS; x++) {
+    for (let y = 0; y < ROWS; y++) {
+      if (!occupied.has(`${x},${y}`)) free.push({ x, y });
+    }
+  }
+  food = free[Math.floor(Math.random() * free.length)];
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // food
+  ctx.fillStyle = '#e94560';
+  ctx.shadowColor = '#e94560';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.arc(food.x * SIZE + SIZE / 2, food.y * SIZE + SIZE / 2, SIZE / 2 - 1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // snake
+  snake.forEach((seg, i) => {
+    const alpha = 1 - (i / snake.length) * 0.5;
+    ctx.fillStyle = i === 0 ? '#0f3460' : `rgba(22, 160, 133, ${alpha})`;
+    ctx.fillRect(seg.x * SIZE + 1, seg.y * SIZE + 1, SIZE - 2, SIZE - 2);
+    if (i === 0) {
+      ctx.fillStyle = '#e94560';
+      ctx.fillRect(seg.x * SIZE + 4, seg.y * SIZE + 4, SIZE - 8, SIZE - 8);
+    }
+  });
+
+  // grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= COLS; x++) {
+    ctx.beginPath(); ctx.moveTo(x * SIZE, 0); ctx.lineTo(x * SIZE, canvas.height); ctx.stroke();
+  }
+  for (let y = 0; y <= ROWS; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y * SIZE); ctx.lineTo(canvas.width, y * SIZE); ctx.stroke();
+  }
+}
+
+function update() {
+  if (gameOver) return;
+  direction = nextDirection;
+
+  const head = { ...snake[0] };
+  switch (direction) {
+    case 'up':    head.y--; break;
+    case 'down':  head.y++; break;
+    case 'left':  head.x--; break;
+    case 'right': head.x++; break;
+  }
+
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+    endGame();
+    return;
+  }
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    endGame();
+    return;
+  }
+
+  snake.unshift(head);
+
+  if (head.x === food.x && head.y === food.y) {
+    score += 10;
+    scoreEl.textContent = score;
+    spawnFood();
+  } else {
+    snake.pop();
+  }
+}
+
+function endGame() {
+  gameOver = true;
+  clearInterval(gameLoop);
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem('snakeHigh', highScore);
+    highEl.textContent = highScore;
+    msgEl.textContent = '新纪录!';
+  } else {
+    msgEl.textContent = '游戏结束';
+  }
+}
+
+function step() {
+  update();
+  draw();
+}
+
+function startGame() {
+  clearInterval(gameLoop);
+  init();
+  draw();
+  gameLoop = setInterval(step, 120);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+    if (direction !== 'down') nextDirection = 'up';
+  } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+    if (direction !== 'up') nextDirection = 'down';
+  } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+    if (direction !== 'right') nextDirection = 'left';
+  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    if (direction !== 'left') nextDirection = 'right';
+  }
+  e.preventDefault();
+});
+
+document.getElementById('restart').addEventListener('click', startGame);
+
+startGame();
+</script>
+</body>
+</html>
